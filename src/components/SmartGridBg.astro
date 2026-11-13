@@ -1,0 +1,404 @@
+<canvas
+  id="bg-canvas"
+  aria-hidden="true"
+  class="fixed inset-0 z-0 hidden md:block w-full h-full pointer-events-none"
+></canvas>
+
+<style>
+  #bg-canvas {
+    will-change: transform;
+    contain: strict;
+  }
+
+  @media (hover: none) and (pointer: coarse) {
+    #bg-canvas {
+      display: none !important;
+    }
+  }
+</style>
+
+<script>
+  (() => {
+    const canvasEl = document.getElementById('bg-canvas');
+    if (!(canvasEl instanceof HTMLCanvasElement)) return;
+    const canvas = canvasEl;
+
+    const desktopQuery = window.matchMedia('(min-width: 768px)');
+    const coarseTouchQuery = window.matchMedia('(hover: none) and (pointer: coarse)');
+    const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    let isDesktopWidth = desktopQuery.matches;
+    let isTouchOnly = coarseTouchQuery.matches;
+    let isReducedMotion = reducedMotionQuery.matches;
+    let isVisible = !document.hidden;
+    let isInViewport = true;
+    let isDark = document.documentElement.classList.contains('dark');
+    let isInitialized = false;
+    let rafId = 0;
+    let lastTime = 0;
+
+    let ctx: CanvasRenderingContext2D | null = null;
+    let w = 0;
+    let h = 0;
+    let dpr = 1;
+
+    const MAX_NODES = 100;
+    const NODE_BUCKETS = 6;
+    const MOUSE_BUCKETS = 5;
+    const MAX_RIPPLES = 8;
+    const CONNECT_DIST = 135;
+    const CONNECT_DIST_SQ = CONNECT_DIST * CONNECT_DIST;
+    const MOUSE_PULL_DIST = 180;
+    const MOUSE_PULL_DIST_SQ = MOUSE_PULL_DIST * MOUSE_PULL_DIST;
+    const MOUSE_LINK_DIST = 160;
+    const MOUSE_LINK_DIST_SQ = MOUSE_LINK_DIST * MOUSE_LINK_DIST;
+    const TAU = Math.PI * 2;
+
+    let spriteDark: HTMLCanvasElement;
+    let spriteLight: HTMLCanvasElement;
+    let nx: Float32Array;
+    let ny: Float32Array;
+    let nvx: Float32Array;
+    let nvy: Float32Array;
+    let nr: Float32Array;
+    let nodeCount = 0;
+
+    let nodeBuckets: number[][];
+    let mouseBuckets: number[][];
+    let nodeBucketColorsDark: string[];
+    let nodeBucketColorsLight: string[];
+    let mouseBucketColorsDark: string[];
+    let mouseBucketColorsLight: string[];
+
+    const mouse = { x: -1000, y: -1000, isHover: false };
+    const ripples: Array<{ x: number; y: number; r: number; maxR: number }> = [];
+    let resizeTimer = 0;
+
+    function isDeviceAllowed() {
+      return isDesktopWidth && !isTouchOnly;
+    }
+
+    function createNodeSprite(coreColor: string, glowRgba: string, glowStrength: number) {
+      const size = 32;
+      const off = document.createElement('canvas');
+      off.width = size;
+      off.height = size;
+      const octx = off.getContext('2d');
+      if (!octx) return off;
+
+      const half = size * 0.5;
+      const coreR = 4;
+
+      if (glowStrength > 0) {
+        const grad = octx.createRadialGradient(half, half, coreR * 0.6, half, half, coreR + glowStrength * 2);
+        grad.addColorStop(0, glowRgba);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        octx.fillStyle = grad;
+        octx.beginPath();
+        octx.arc(half, half, coreR + glowStrength * 2, 0, TAU);
+        octx.fill();
+      }
+
+      octx.fillStyle = coreColor;
+      octx.beginPath();
+      octx.arc(half, half, coreR, 0, TAU);
+      octx.fill();
+      return off;
+    }
+
+    function initNodes() {
+      nodeCount = Math.min(MAX_NODES, Math.max(24, Math.floor((w * h) / 12000)));
+      for (let i = 0; i < nodeCount; i++) {
+        nx[i] = Math.random() * w;
+        ny[i] = Math.random() * h;
+        nvx[i] = (Math.random() - 0.5) * 0.7;
+        nvy[i] = (Math.random() - 0.5) * 0.7;
+        nr[i] = Math.random() * 2 + 1.2;
+      }
+    }
+
+    function updateCanvasSize() {
+      if (!ctx || !isDeviceAllowed()) return;
+      w = window.innerWidth;
+      h = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      initNodes();
+    }
+
+    function initSimulation() {
+      if (isInitialized) return;
+      ctx = canvas.getContext('2d', { alpha: true, desynchronized: true }) || canvas.getContext('2d');
+      if (!ctx) return;
+
+      spriteDark = createNodeSprite('#38bdf8', 'rgba(56, 189, 248, 0.55)', 5.5);
+      spriteLight = createNodeSprite('#0284c7', 'rgba(3, 105, 161, 0.30)', 2.5);
+
+      nx = new Float32Array(MAX_NODES);
+      ny = new Float32Array(MAX_NODES);
+      nvx = new Float32Array(MAX_NODES);
+      nvy = new Float32Array(MAX_NODES);
+      nr = new Float32Array(MAX_NODES);
+
+      nodeBuckets = Array.from({ length: NODE_BUCKETS }, () => []);
+      nodeBucketColorsDark = Array.from({ length: NODE_BUCKETS }, (_, b) =>
+        `rgba(56, 189, 248, ${(((b + 0.5) / NODE_BUCKETS) * 0.18).toFixed(3)})`
+      );
+      nodeBucketColorsLight = Array.from({ length: NODE_BUCKETS }, (_, b) =>
+        `rgba(2, 132, 199, ${(((b + 0.5) / NODE_BUCKETS) * 0.12).toFixed(3)})`
+      );
+
+      mouseBuckets = Array.from({ length: MOUSE_BUCKETS }, () => []);
+      mouseBucketColorsDark = Array.from({ length: MOUSE_BUCKETS }, (_, b) =>
+        `rgba(129, 140, 248, ${(((b + 0.5) / MOUSE_BUCKETS) * 0.45).toFixed(3)})`
+      );
+      mouseBucketColorsLight = Array.from({ length: MOUSE_BUCKETS }, (_, b) =>
+        `rgba(79, 70, 229, ${(((b + 0.5) / MOUSE_BUCKETS) * 0.30).toFixed(3)})`
+      );
+
+      isInitialized = true;
+      updateCanvasSize();
+
+      window.addEventListener('resize', () => {
+        if (!isDeviceAllowed()) return;
+        clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(() => {
+          updateCanvasSize();
+          if (isReducedMotion && isDeviceAllowed()) renderFrame(0);
+        }, 150);
+      }, { passive: true });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!isDeviceAllowed()) return;
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+        mouse.isHover = true;
+      }, { passive: true });
+
+      window.addEventListener('pointerleave', () => {
+        mouse.isHover = false;
+      }, { passive: true });
+
+      window.addEventListener('click', (e) => {
+        if (!isDeviceAllowed() || isReducedMotion) return;
+        if (ripples.length >= MAX_RIPPLES) ripples.shift();
+        ripples.push({ x: e.clientX, y: e.clientY, r: 0, maxR: 260 });
+      }, { passive: true });
+
+      if ('IntersectionObserver' in window) {
+        const observer = new IntersectionObserver((entries) => {
+          isInViewport = entries[0].isIntersecting;
+          syncLoopState();
+        }, { threshold: 0 });
+        observer.observe(canvas);
+      }
+    }
+
+    function renderFrame(dt: number) {
+      if (!ctx) return;
+      ctx.clearRect(0, 0, w, h);
+
+      for (let b = 0; b < NODE_BUCKETS; b++) nodeBuckets[b].length = 0;
+      for (let b = 0; b < MOUSE_BUCKETS; b++) mouseBuckets[b].length = 0;
+
+      const hover = mouse.isHover;
+      const mx = mouse.x;
+      const my = mouse.y;
+
+      for (let i = 0; i < nodeCount; i++) {
+        let x = nx[i] + nvx[i] * dt;
+        let y = ny[i] + nvy[i] * dt;
+
+        if (x < 0) { x = 0; nvx[i] *= -1; }
+        else if (x > w) { x = w; nvx[i] *= -1; }
+        if (y < 0) { y = 0; nvy[i] *= -1; }
+        else if (y > h) { y = h; nvy[i] *= -1; }
+
+        if (hover && dt > 0) {
+          const dx = mx - x;
+          const dy = my - y;
+          const distSq = dx * dx + dy * dy;
+          if (distSq < MOUSE_PULL_DIST_SQ && distSq > 1) {
+            const dist = Math.sqrt(distSq);
+            const force = ((MOUSE_PULL_DIST - dist) / MOUSE_PULL_DIST) * 1.2 * dt;
+            x += (dx / dist) * force;
+            y += (dy / dist) * force;
+
+            if (distSq < MOUSE_LINK_DIST_SQ) {
+              const ratio = 1 - dist / MOUSE_LINK_DIST;
+              let b = (ratio * MOUSE_BUCKETS) | 0;
+              if (b >= MOUSE_BUCKETS) b = MOUSE_BUCKETS - 1;
+              mouseBuckets[b].push(x, y);
+            }
+          }
+        }
+
+        nx[i] = x;
+        ny[i] = y;
+      }
+
+      for (let i = 0; i < nodeCount; i++) {
+        const xi = nx[i];
+        const yi = ny[i];
+        for (let j = i + 1; j < nodeCount; j++) {
+          const dx = xi - nx[j];
+          if (dx > CONNECT_DIST || dx < -CONNECT_DIST) continue;
+          const dy = yi - ny[j];
+          if (dy > CONNECT_DIST || dy < -CONNECT_DIST) continue;
+
+          const distSq = dx * dx + dy * dy;
+          if (distSq < CONNECT_DIST_SQ) {
+            const ratio = 1 - Math.sqrt(distSq) / CONNECT_DIST;
+            let b = (ratio * NODE_BUCKETS) | 0;
+            if (b >= NODE_BUCKETS) b = NODE_BUCKETS - 1;
+            nodeBuckets[b].push(xi, yi, nx[j], ny[j]);
+          }
+        }
+      }
+
+      const nColors = isDark ? nodeBucketColorsDark : nodeBucketColorsLight;
+      ctx.lineWidth = 1;
+      for (let b = 0; b < NODE_BUCKETS; b++) {
+        const segs = nodeBuckets[b];
+        const len = segs.length;
+        if (len === 0) continue;
+        ctx.beginPath();
+        for (let k = 0; k < len; k += 4) {
+          ctx.moveTo(segs[k], segs[k + 1]);
+          ctx.lineTo(segs[k + 2], segs[k + 3]);
+        }
+        ctx.strokeStyle = nColors[b];
+        ctx.stroke();
+      }
+
+      if (hover && dt > 0) {
+        const mColors = isDark ? mouseBucketColorsDark : mouseBucketColorsLight;
+        ctx.lineWidth = 1.2;
+        for (let b = 0; b < MOUSE_BUCKETS; b++) {
+          const pts = mouseBuckets[b];
+          const len = pts.length;
+          if (len === 0) continue;
+          ctx.beginPath();
+          for (let k = 0; k < len; k += 2) {
+            ctx.moveTo(pts[k], pts[k + 1]);
+            ctx.lineTo(mx, my);
+          }
+          ctx.strokeStyle = mColors[b];
+          ctx.stroke();
+        }
+      }
+
+      const sprite = isDark ? spriteDark : spriteLight;
+      for (let i = 0; i < nodeCount; i++) {
+        const drawSize = nr[i] * 8;
+        const half = drawSize * 0.5;
+        ctx.drawImage(sprite, nx[i] - half, ny[i] - half, drawSize, drawSize);
+      }
+
+      if (ripples.length > 0 && dt > 0) {
+        ctx.lineWidth = 2;
+        for (let k = ripples.length - 1; k >= 0; k--) {
+          const r = ripples[k];
+          r.r += 6 * dt;
+          if (r.r >= r.maxR) {
+            ripples[k] = ripples[ripples.length - 1];
+            ripples.pop();
+            continue;
+          }
+          const alpha = 1 - r.r / r.maxR;
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, r.r, 0, TAU);
+          ctx.strokeStyle = isDark
+            ? `rgba(56, 189, 248, ${(alpha * 0.6).toFixed(3)})`
+            : `rgba(2, 132, 199, ${(alpha * 0.5).toFixed(3)})`;
+          ctx.stroke();
+        }
+      }
+    }
+
+    function loop(now: number) {
+      if (!isDeviceAllowed() || !isVisible || !isInViewport || isReducedMotion) {
+        rafId = 0;
+        return;
+      }
+      const dt = lastTime ? Math.min((now - lastTime) * 0.06, 2.5) : 1;
+      lastTime = now;
+      renderFrame(dt);
+      rafId = requestAnimationFrame(loop);
+    }
+
+    function syncLoopState() {
+      if (!isDeviceAllowed()) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (isInitialized && ctx) {
+          ctx.clearRect(0, 0, w, h);
+        }
+        return;
+      }
+
+      if (!isInitialized) {
+        initSimulation();
+      } else if (w === 0 || h === 0) {
+        updateCanvasSize();
+      }
+
+      if (!isInitialized) return;
+
+      if (isReducedMotion) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        renderFrame(0);
+        return;
+      }
+
+      if (isVisible && isInViewport) {
+        if (!rafId) {
+          lastTime = 0;
+          rafId = requestAnimationFrame(loop);
+        }
+      } else if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    }
+
+    window.addEventListener('theme-change', (e) => {
+      const detail = (e as CustomEvent<string>).detail;
+      isDark = detail === 'dark' || (detail !== 'light' && document.documentElement.classList.contains('dark'));
+      if (isInitialized && isDeviceAllowed() && isReducedMotion) {
+        renderFrame(0);
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      isVisible = !document.hidden;
+      syncLoopState();
+    });
+
+    desktopQuery.addEventListener('change', (e) => {
+      isDesktopWidth = e.matches;
+      if (isDeviceAllowed() && isInitialized) updateCanvasSize();
+      syncLoopState();
+    });
+
+    coarseTouchQuery.addEventListener('change', (e) => {
+      isTouchOnly = e.matches;
+      if (isDeviceAllowed() && isInitialized) updateCanvasSize();
+      syncLoopState();
+    });
+
+    reducedMotionQuery.addEventListener('change', (e) => {
+      isReducedMotion = e.matches;
+      syncLoopState();
+    });
+
+    syncLoopState();
+  })();
+</script>

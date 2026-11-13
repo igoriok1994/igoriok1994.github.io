@@ -3,6 +3,9 @@ dist/
 docs/
 .astro/
 
+# local background experiments
+preview-backgrounds/
+
 # dependencies
 node_modules/
 

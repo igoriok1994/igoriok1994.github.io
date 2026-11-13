@@ -68,8 +68,8 @@
     print-color-adjust: exact !important;
   }
 
-  /* Hide web chrome, interactive buttons, theme toggles, and screen-only elements */
-  header, nav, footer, .no-print, button, .theme-toggle, [aria-label="Toggle theme"] {
+  /* Hide web chrome, interactive buttons, theme toggles, background canvas, and screen-only elements */
+  header, nav, footer, #bg-canvas, .no-print, button, .theme-toggle, [aria-label="Toggle theme"] {
     display: none !important;
   }
 

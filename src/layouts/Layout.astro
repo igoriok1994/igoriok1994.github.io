@@ -2,6 +2,7 @@
 import '../styles/global.css';
 import Navbar from '../components/Navbar.astro';
 import Footer from '../components/Footer.astro';
+import SmartGridBg from '../components/SmartGridBg.astro';
 import { cvData } from '../data/cv';
 
 interface Props {
@@ -101,9 +102,10 @@ const ogImageUrl = `${siteUrl}/avatar.jpg`;
     </script>
   </head>
   <body class="bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 min-h-screen flex flex-col antialiased selection:bg-indigo-500 selection:text-white">
+    <SmartGridBg />
     <Navbar />
     
-    <main class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
+    <main class="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
       <slot />
     </main>
 
