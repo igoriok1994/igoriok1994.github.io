@@ -1,11 +1,13 @@
 ---
 import { cvData } from '../data/cv';
-import { Mail, Phone, MapPin } from 'lucide-react';
+import { Mail, MapPin } from 'lucide-react';
 import { GithubIcon, LinkedinIcon, TelegramIcon } from './SocialIcons';
 import PrintButton from './PrintButton';
+import RevealEmail from './RevealEmail';
 
 const currentYear = new Date().getFullYear();
 const { personal, navLinks } = cvData;
+const [emailUser, emailDomain] = personal.contacts.email.split('@');
 ---
 
 <footer class="relative z-10 mt-20 border-t border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-950 transition-colors">
@@ -71,15 +73,7 @@ const { personal, navLinks } = cvData;
         <ul class="space-y-2.5 text-xs text-slate-600 dark:text-slate-400">
           <li class="flex items-center gap-2">
             <Mail className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-            <a href={`mailto:${personal.contacts.email}`} class="hover:text-indigo-600 dark:hover:text-indigo-400 truncate">
-              {personal.contacts.email}
-            </a>
-          </li>
-          <li class="flex items-center gap-2">
-            <Phone className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-            <a href={`tel:${personal.contacts.phone}`} class="hover:text-indigo-600 dark:hover:text-indigo-400">
-              {personal.contacts.phone}
-            </a>
+            <RevealEmail client:load user={emailUser} domain={emailDomain} variant="inline" />
           </li>
           <li class="flex items-center gap-2">
             <MapPin className="w-3.5 h-3.5 text-indigo-500 shrink-0" />

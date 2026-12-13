@@ -2,6 +2,7 @@
 import Layout from '../layouts/Layout.astro';
 import { cvData } from '../data/cv';
 import PrintButton from '../components/PrintButton';
+import RevealEmail from '../components/RevealEmail';
 import { 
   Briefcase, 
   GraduationCap, 
@@ -19,6 +20,7 @@ import {
 import { GithubIcon } from '../components/SocialIcons';
 
 const { personal, experience, achievements, skillGroups, education, languages } = cvData;
+const [emailUser, emailDomain] = personal.contacts.email.split('@');
 ---
 
 <Layout 
@@ -71,15 +73,11 @@ const { personal, experience, achievements, skillGroups, education, languages } 
         <div class="contact-strip space-y-2.5 text-xs text-slate-600 dark:text-slate-300 shrink-0 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700/60">
           <div class="flex items-center gap-2">
             <Mail className="w-4 h-4 text-indigo-500 shrink-0" />
-            <a href={`mailto:${personal.contacts.email}`} class="font-medium hover:underline text-slate-900 dark:text-white">
-              {personal.contacts.email}
-            </a>
+            <RevealEmail client:load user={emailUser} domain={emailDomain} variant="inline" className="text-slate-900 dark:text-white" />
           </div>
           <div class="flex items-center gap-2">
             <Phone className="w-4 h-4 text-indigo-500 shrink-0" />
-            <a href={`tel:${personal.contacts.phone}`} class="font-medium hover:underline text-slate-900 dark:text-white">
-              {personal.contacts.phone}
-            </a>
+            <span class="text-slate-500 dark:text-slate-400">Available upon request</span>
           </div>
           <div class="flex items-center gap-2">
             <MapPin className="w-4 h-4 text-indigo-500 shrink-0" />

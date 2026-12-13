@@ -1,5 +1,5 @@
 export interface ContactInfo {
-  phone: string;
+  phone?: string;
   email: string;
   location: string;
   github: string;
@@ -72,8 +72,7 @@ export const cvData = {
     avatarUrl: "/avatar.jpg",
     pdfUrl: "/cv.pdf",
     contacts: {
-      phone: "+37060636962",
-      email: "igoriok19944@gmail.com",
+      email: "work@vilghelm.eu",
       location: "Vilnius, Lithuania",
       github: "https://github.com/igoriok1994",
       linkedin: "https://www.linkedin.com/in/igor-vilghelm-8ab819139/",
